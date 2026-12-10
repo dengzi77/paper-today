@@ -1,0 +1,9 @@
+.DS_Store
+._*
+*.app/
+*.zip
+module-cache/
+build/
+tasks.json
+tasks.previous.json
+.env
