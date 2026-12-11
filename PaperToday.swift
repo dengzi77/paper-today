@@ -616,6 +616,7 @@ struct ReceiptFace: View {
                 ForEach(Part.allCases) { part in section(part) }
             }.padding(.vertical,7)
         }
+        .scrollIndicators(.never)
     }
     func addTaskButton()->some View {
         Button { desk.edit(nil) } label: {
@@ -693,7 +694,7 @@ struct ReceiptFace: View {
                             Perforation()
                         }
                     }
-                }.frame(maxHeight:234)
+                }.scrollIndicators(.never).frame(maxHeight:234)
             }
         }
     }
@@ -1199,8 +1200,42 @@ final class Desk:NSObject,NSApplicationDelegate {
         print("PASS: packaged Yozai, Chinese/Latin/digit glyphs, 13 pt")
     }
 
+    static func checkPaperScroll() throws {
+        let sample = FileManager.default.temporaryDirectory.appendingPathComponent("PaperToday-scroll-test-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: sample) }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let desk = Desk(folder: sample, offscreen: true)
+        let day = DeckTestDate(2026,12,11)
+        desk.look.date = day
+        desk.look.today = day
+        for i in 1...18 {
+            fail(desk.ledger.save(title: "示例待办 \(i)", part: .morning, id: nil, date: day), "save test row")
+        }
+        let panel = desk.buildWindow(CGRect(origin: .zero, size: desk.paperSize))
+        guard let view = panel.contentView else { throw NSError(domain:"Paper scroll view",code:1) }
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        view.layoutSubtreeIfNeeded()
+        func findScroll(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(findScroll).first
+        }
+        guard let scroll = findScroll(view), let document = scroll.documentView else {
+            throw NSError(domain:"Paper scroll view",code:2)
+        }
+        fail(document.bounds.height > scroll.contentView.bounds.height + 100, "overflowing task list")
+        fail(!scroll.hasVerticalScroller || scroll.verticalScroller?.isHidden == true, "no native vertical scroller")
+        let first = scroll.contentView.bounds.origin
+        scroll.contentView.scroll(to: CGPoint(x:first.x,y:first.y+120))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        fail(scroll.contentView.bounds.origin.y > first.y + 80, "list still scrolls")
+        print("PASS: overflowing paper list scrolls with no native vertical scroller")
+    }
+
     static func main() {
         do {
+            if CommandLine.arguments.contains("--test-paper-scroll") { try checkPaperScroll(); return }
             if CommandLine.arguments.contains("--test-typography") { try checkTypography(); return }
             if CommandLine.arguments.contains("--self-test") { try checks(); return }
             if CommandLine.arguments.count==3 && CommandLine.arguments[1]=="--preview" {
